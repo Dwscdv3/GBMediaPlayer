@@ -1,6 +1,6 @@
 # GBMediaPlayer · Video and sound on the original Game Boy
 
-[简体中文](README.zh-CN.md) · [Player design](docs/format.md) · [Playback tests](docs/validation.md) · [开发问答](docs/development.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Player design](docs/format.md) · [Playback tests](docs/validation.md) · [开发日志](docs/development.zh-CN.md) · [播放器详解](docs/player.zh-CN.md)
 
 GBMediaPlayer turns a video into a self-contained Game Boy cartridge with synchronized mono audio. The original target is [あにら's Bad Apple!! PV](https://www.nicovideo.jp/watch/sm8628149). The encoder also accepts other videos.
 
@@ -97,4 +97,8 @@ The verifier checks the actual emulated screen on every refresh. The quality too
 
 ## Credits
 
-Game Boy port by **Dwscdv3**. The Bad Apple!! PV was made by [**あにら さん**](https://www.nicovideo.jp/watch/sm8628149). The [project license](LICENSE) covers the project code. Music, video and emulator assets belong to their respective authors.
+- **[Dwscdv3](https://github.com/Dwscdv3)** created and maintains the project, wrote the original [BadBoy](https://github.com/Dwscdv3/BadBoy) player and converter, designed the double buffering and shared tile dictionary, proposed merging similar tiles, and reported the high-frequency audio artifacts.
+- **OpenAI Codex (GPT-6.3 Astra)** carried out most of the redesign and implementation for GBMediaPlayer v1.0.0, including the scanline playback loop, synchronized PCM audio, video encoding and compression, emulator regression tests, picture and sound analysis tools, and technical documentation. The [development conversations](docs/development.zh-CN.md) are available in Chinese.
+- **[あにら さん](https://www.nicovideo.jp/watch/sm8628149)** created the Bad Apple!! silhouette video that inspired the original Game Boy port.
+
+The [project license](LICENSE) covers the project code. Music, video and emulator assets belong to their respective authors.

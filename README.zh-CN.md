@@ -1,6 +1,6 @@
 # GBMediaPlayer · 在初代 Game Boy 上播放有声视频
 
-[English](README.md) · [开发问答](docs/development.zh-CN.md) · [播放器原理](docs/format.md) · [测试记录](docs/validation.md)
+[English](README.md) · [开发日志](docs/development.zh-CN.md) · [播放器详解](docs/player.zh-CN.md) · [格式规范](docs/format.md) · [测试记录](docs/validation.md)
 
 把视频和单声道音轨编成一张可以直接运行的 Game Boy 卡带。目标是让初代 Game Boy 也能完整播放[あにら 制作的 Bad Apple!! PV](https://www.nicovideo.jp/watch/sm8628149)，同时可以用相同的工具转换其他视频。
 
@@ -116,4 +116,10 @@ python tools/measure_audio.py images/badapple.mp4 bin/sound/badapple-dmg.wav bin
 
 四位振幅量化会带来噪声。另一个实测影响很大的因素是波表声道读取新数据的时机。BGB 1.5.7 彩色模式下，旧播放器写入的新数据可能提前一轮影响输出。现在启动时会检测这一行为，必要时使用两个方波声道。旧版和修正版在 BGB 录音中的 5–8 kHz 残差相对通带功率从 −14.02 dB 降到 −29.91 dB。BGB 强制初代机模式仍可能有杂音。上述数字来自模拟器数字录音，实机的耳机、扬声器和模拟电路还需单独测量。
 
-Game Boy 移植作者为 **Dwscdv3**。Bad Apple!! PV 作者为 [**あにら さん**](https://www.nicovideo.jp/watch/sm8628149)。[项目许可](LICENSE)适用于项目代码，音乐、视频与模拟器的权利归各自作者所有。
+## 贡献与致谢
+
+- **[Dwscdv3](https://github.com/Dwscdv3)** 发起并维护项目，编写了原版 [BadBoy](https://github.com/Dwscdv3/BadBoy) 的播放器和转换器，设计了双缓冲与共享图块字典，提出按相似度合并图块的方案，并通过试听发现了高频毛刺。
+- **OpenAI Codex（GPT-6.3 Astra）** 承担了 GBMediaPlayer v1.0.0 的主要重构和实现工作，包括逐扫描线播放循环、同步 PCM 音频、视频编码与压缩、模拟器回归测试、画质和音质分析工具，以及技术文档。开发过程见[对话记录](docs/development.zh-CN.md)。
+- **[あにら さん](https://www.nicovideo.jp/watch/sm8628149)** 制作了本项目最初想在 Game Boy 上播放的 Bad Apple!! 影绘 PV。
+
+[项目许可](LICENSE)适用于项目代码，音乐、视频与模拟器的权利归各自作者所有。
