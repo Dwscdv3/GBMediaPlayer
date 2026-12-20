@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>GBMediaPlayer · 逐帧画质</title>
+<style>
+:root{color-scheme:dark;--bg:#111414;--paper:#1c2220;--line:#37413c;--ink:#f5f5ed;--muted:#aebbb4;--a:#d3fa79;--b:#75ccf9;--mono:ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;margin:0 auto;padding:0 clamp(16px,4vw,56px);max-width:1370px;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+header,footer,.bar,.jump,.legend,.options,.readout,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer,.bar,.legend{justify-content:space-between}
+header,footer{padding:24px 0;border-bottom:1px solid var(--line)}
+header b{font:bold 24px var(--mono);letter-spacing:-1.7px}
+header b span{font-size:14px;color:var(--a);letter-spacing:1px;margin-left:14px}
+footer{border-top:1px solid var(--line);border-bottom:none}
+nav{margin:18px 0 8px;gap:8px}
+h1{font-size:clamp(21px,2vw,30px);margin:0 0 6px;line-height:1.35}
+p{margin:4px 0 12px}
+a{color:var(--a);text-decoration:none}
+a:hover{text-decoration:underline}
+small,p,footer,.hint{color:var(--muted);font-size:14px}
+button,select,input,.button{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:7px 13px;max-width:100%;min-width:0}
+button,.button,select,[type=range]{cursor:pointer}
+button:hover,.button:hover,select:hover,button[aria-pressed=true]{border-color:var(--a);color:var(--a)}
+button[aria-pressed=true]{background:#25301e}
+button:disabled{opacity:.48;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,.button:focus-within{outline:2px solid var(--a);outline-offset:3px}
+.button{position:relative;overflow:hidden}
+.button input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+#intro,main{padding:24px 0}
+#intro{margin:34px 0 50px;border:1px dashed #647168;border-radius:12px;padding:clamp(25px,5vw,76px) 22px;text-align:center}
+code{font:14px/1.7 var(--mono);background:var(--paper);padding:4px 8px;overflow-wrap:anywhere}
+.options{display:grid;grid-template-columns:1fr 1fr 1fr;margin-bottom:22px}
+.options label{min-width:0}
+.options span{color:var(--muted);font-size:13px;display:block;margin-bottom:5px}
+.options select{width:100%}
+.a,.options label:first-child span{color:var(--a)}
+.b,.options label:nth-child(2) span{color:var(--b)}
+#plot{position:relative;touch-action:none;margin:15px 0 8px}
+canvas{display:block;width:100%;height:clamp(210px,32vh,360px);cursor:crosshair}
+#slider{width:100%;height:17px;display:block;accent-color:var(--a);margin:8px 0 18px;padding:0}
+.readout{gap:16px;margin:12px 0 18px;align-items:stretch}
+.readout>div{flex:1;min-width:156px;border-left:2px solid var(--line);padding-left:14px}
+.readout>div.a,.readout>div.b{border-color:currentColor}
+.readout strong{display:block;font:600 clamp(20px,2vw,27px)/1.6 var(--mono);letter-spacing:-.8px}
+.readout span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.readout small{display:block;font-size:13px}
+#seek{width:106px;text-align:center;font-family:var(--mono)}
+.jump{gap:7px}
+.jump button,nav button{font-size:14px}
+#notice{color:#ffd293;margin:16px 0}
+.drag{outline:3px dashed var(--a);outline-offset:-6px}
+#explain{margin:18px 0 4px}
+@media(max-width:760px){.options{grid-template-columns:1fr 1fr}.options label:last-child{grid-column:1/3}.readout{display:grid;grid-template-columns:1fr 1fr;gap:16px 10px}.readout>div{padding-left:9px;min-width:0}.readout>div:first-child{grid-column:1/3}.readout small{font-size:12px}.legend{align-items:flex-start;gap:6px}.jump{gap:6px}button,select,.button{padding:7px 9px}header{gap:8px}header b{font-size:21px}header b span{margin-left:8px;font-size:12px}}
+</style>
+<header>
+ <b>GBMediaPlayer<span>逐帧画质</span></b>
+ <label class="button">打开本地 CSV<input id="files" type="file" accept=".csv,text/csv" multiple aria-label="选择逐帧数据"></label>
+</header>
+<div id="notice" role="alert" hidden></div>
+<section id="intro">
+ <h1>把逐帧 CSV 拖到这里</h1>
+ <p>打开一份报告查看整段曲线，或同时打开两份报告对比同一片源的不同编码。</p>
+ <code>python tools/measure_video.py movie.mp4 bin/movie.gb --csv bin/movie.csv</code>
+</section>
+<nav id="presets" hidden aria-label="演示对照"></nav>
+<main id="main" hidden>
+ <div class="options">
+  <label><span>A · 卡带</span><select id="left"></select></label>
+  <label><span>B · 对照卡带</span><select id="right"></select></label>
+  <label><span>逐帧指标</span><select id="metric"></select></label>
+ </div>
+ <div class="bar">
+  <div><h1 id="title"></h1><div class="hint" id="interval"></div></div>
+  <div class="jump"><a id="scene" hidden></a><button id="zoom">放大选中帧附近</button></div>
+ </div>
+ <div id="plot"><canvas id="chart" role="img" aria-label="逐帧指标曲线，使用下方滑块选帧"></canvas></div>
+ <input type="range" min="0" id="slider" aria-label="选择帧号">
+ <div class="readout" aria-live="polite">
+  <div><span>取样时刻</span><strong id="time"></strong><small id="frame"></small></div>
+  <div class="a"><span id="name0"></span><strong id="value0"></strong><small id="info0"></small></div>
+  <div class="b" id="second"><span id="name1"></span><strong id="value1"></strong><small id="info1"></small></div>
+ </div>
+ <div class="legend">
+  <div class="jump">
+   <button id="prev" aria-label="上一帧">←</button>
+   <input type="number" id="seek" step="1" aria-label="输入原始帧号">
+   <button id="next" aria-label="下一帧">→</button>
+  </div>
+  <div class="jump">
+   <button id="low0"></button><button id="low1"></button><button id="gap">两版差异最大</button>
+  </div>
+ </div>
+ <p id="explain"></p>
+ <small>单击或拖动曲线选帧，按左右键逐帧查看。帧号从 0 开始。比较两张卡带时只取帧号和采样时刻对得上的区间，请确保使用相同源视频和取景范围。</small>
+</main>
+<footer><span>数据仅在本机读取。可随时拖入新的逐帧 CSV。</span><a id="back" hidden href="index.html">返回画面与声音对照 ↑</a></footer>
+<script>
+'use strict';
+const bundled=/*BUNDLE*/null;
+const $=id=>document.getElementById(id);
+const colors=['#d3fa79','#75ccf9'];
+const catalog=[], specs={
+  blur_ssim:['平滑 SSIM','min',4,'','对源亮度和输出各做一次 σ = 1 像素的高斯平滑，再比较局部结构。适合查看网点能否还原明暗。'],
+  source_ssim:['像素级 SSIM','min',4,'','直接比较缩小后的原片和四灰阶输出。固定网点也会拉低数值。'],
+  source_psnr_db:['像素级 PSNR','min',2,' dB','取每帧亮度均方误差的对数。∞ 表示完全一致。图上的 ∞ 置于上边界。'],
+  blur_psnr_db:['平滑 PSNR','min',2,' dB','对两边做相同的空间平滑后，比较局部明暗。图上的 ∞ 置于上边界。'],
+  target_changed_pixels:['压缩改动像素数','max',0,' 像素','比较四灰阶目标和模拟器实际输出。值为 0 表示这一帧的所有目标像素都被保留。'],
+  target_ssim:['相对四灰阶目标的 SSIM','min',4,'','与合并图块前的目标比较。完全保留四灰阶图像时数值为 1。'],
+  flashes:['静区闪回率','max',4,'%','在原片连续三帧亮度极差 ≤ 3 的像素中，统计输出只变一帧又恢复的比例。数值记在中间帧。'],
+  flips:['静区翻转率','max',4,'%','在相邻两帧原片亮度差 ≤ 3 的像素中，统计换了灰阶的比例。数值记在后一帧。'],
+  refreshes:['每帧停留的刷新次数','min',0,' 次','初代 Game Boy 每秒约刷新 59.73 次。短停留表示该帧显示时间较短。'],
+  start_error_ms:['画面起始时间偏差','abs',3,' ms','相对片头计算。负数提前，正数延后。偏差有界时，长时间播放不会不断积累误差。']
+};
+let pair=[], metric='blur_ssim', first=0, end=0, selected=0, zoomed=false, plot=null;
+function message(text=''){$('notice').textContent=text;$('notice').hidden=!text}
+function secLabel(sec,detailed=true){
+ const m=Math.round(sec*1000),two=x=>String(x).padStart(2,'0');
+ return two(Math.floor(m/60000))+':'+two(Math.floor(m/1000)%60)+(detailed?'.'+String(m%1000).padStart(3,'0'):'');
+}
+function parse(name,text){
+ // measure_video.py writes unquoted numeric columns, blanks and inf.
+ const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+ const keys=lines.shift().split(','), columns=Object.create(null);
+ if(!lines.length||new Set(keys).size!==keys.length||!keys.every(k=>/^[a-z0-9_]+$/.test(k)))throw Error('文件不是 GBMediaPlayer 逐帧报告。');
+ for(const k of keys)columns[k]=new Float64Array(lines.length);
+ for(const k of ['frame','source_s','playback_s','start_error_ms','refreshes','blur_ssim']){
+  if(!columns[k])throw Error('逐帧报告缺少 '+k+' 列。');
+ }
+ for(let i=0;i<lines.length;i++){
+  const cells=lines[i].split(',');
+  if(cells.length!==keys.length)throw Error('第 '+(i+2)+' 行的列数不符。');
+  keys.forEach((k,j)=>{
+   const s=cells[j];
+   if(s===''||s==='inf'&&k.endsWith('_psnr_db'))columns[k][i]=s===''?NaN:Infinity;
+   else if(Number.isFinite(Number(s)))columns[k][i]=Number(s);
+   else throw Error('第 '+(i+2)+' 行包含无效数值。');
+  });
+  const id=columns.frame[i];
+  if(!Number.isSafeInteger(id)||id<0||id!==columns.frame[0]+i||!Number.isFinite(columns.source_s[i])||
+     !Number.isFinite(columns.playback_s[i])||!Number.isSafeInteger(columns.refreshes[i])||columns.refreshes[i]<1||
+     (i>0&&columns.source_s[i]<=columns.source_s[i-1]))throw Error('帧号或时间轴不连续。');
+ }
+ for(const [out,a,b] of [['flashes','temporal_stable_aba','temporal_stable_triples'],['flips','temporal_stable_flips','temporal_stable_pixels']]){
+  if(columns[a]&&columns[b])columns[out]=columns[a].map((x,i)=>columns[b][i]?100*x/columns[b][i]:NaN);
+ }
+ for(const k of keys){
+  const match=k.match(/^vmaf_(\d+)x_(standard|neg)$/);
+  if(match)specs[k]=['VMAF'+(match[2]==='neg'?' NEG':'')+' · '+match[1]+'×','min',2,'','模型逐帧打分。对静区网点来回闪动可能不敏感，请同时查看静区闪回率。'];
+ }
+ return {name,columns,first:columns.frame[0],end:columns.frame[0]+lines.length};
+}
+function add(data){
+ const index=catalog.push(data)-1;
+ for(const id of ['left','right'])$(id).add(new Option(data.name,index));
+ return index;
+}
+function at(data,key,id){return data.columns[key][id-data.first]}
+function value(data,id){return at(data,metric,id)}
+function pick(a,b=-1,key='blur_ssim',keep=false){
+ $('left').value=a;$('right').value=b;message();
+ pair=[catalog[a]];
+ if(catalog[b]){
+  const x=pair[0],y=catalog[b], lo=Math.max(x.first,y.first),hi=Math.min(x.end,y.end);
+  let valid=hi>lo;
+  for(let id=lo;valid&&id<hi;id++)valid=Math.abs(at(x,'source_s',id)-at(y,'source_s',id))<.000002;
+  if(valid)pair.push(y);
+  else{$('right').value=-1;message('两个报告没有对齐的公共片段，当前只显示 A。请选择同一片源、相同帧率的报告。')}
+ }
+ first=Math.max(...pair.map(x=>x.first));end=Math.min(...pair.map(x=>x.end));
+ for(const id of ['slider','seek']){$(id).min=first;$(id).max=end-1}
+ selected=keep?Math.max(first,Math.min(end-1,selected)):first;
+ zoomed=false;
+ $('second').hidden=$('low1').hidden=$('gap').hidden=pair.length===1;
+ $('intro').hidden=true;$('main').hidden=false;
+ const options=Object.keys(specs).filter(k=>pair.every(data=>data.columns[k]));
+ $('metric').replaceChildren(...options.map(k=>new Option(specs[k][0],k)));
+ metric=options.includes(key)?key:'blur_ssim';$('metric').value=metric;
+ for(const el of $('presets').children)el.setAttribute('aria-pressed',String(el.dataset.pair===[a,Number($('right').value)].join(',')));
+ update(!keep);
+}
+function extreme(which){
+ let best=-Infinity, pos=null;
+ for(let i=first;i<end;i++){
+  const a=value(pair[0],i),b=pair[1]?value(pair[1],i):NaN,v=which===1?b:a;
+  const score=which===2?Math.abs(a-b):specs[metric][1]==='min'?-v:specs[metric][1]==='abs'?Math.abs(v):v;
+  if(!Number.isNaN(score)&&(pos===null||score>best)){best=score;pos=i}
+ }
+ return pos;
+}
+function update(aim){
+ const [label,criterion,,,note]=specs[metric];
+ $('title').textContent=label;$('explain').textContent=note;
+ const labelEnd=criterion==='min'?'最低':criterion==='abs'?'偏差最大':'最高';
+ for(let k=0;k<pair.length;k++){
+  $('low'+k).textContent=(k?'B ':'A ')+labelEnd;
+  $('low'+k).disabled=extreme(k)===null;
+ }
+ if(pair.length===2)$('gap').disabled=extreme(2)===null;
+ if(aim)selected=extreme(0)??first;
+ draw();
+}
+function draw(){
+ if(!pair.length)return;
+ const canvas=$('chart'),ctx=canvas.getContext('2d'),w=canvas.clientWidth,h=canvas.clientHeight;
+ // A background tab or a collapsed preview can have a zero-sized canvas.
+ // The size observer will redraw it once its layout becomes visible.
+ if(w<=77||h<=46){plot=null;return}
+ const ratio=window.devicePixelRatio||1;
+ canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);ctx.scale(ratio,ratio);
+ const time=id=>at(pair[0],'source_s',id);
+ const span=Math.max(1e-6,time(end-1)-time(first));
+ $('zoom').disabled=span<=4;
+ if(span<=4)zoomed=false;
+ $('zoom').textContent=zoomed?'显示完整区间':'放大选中帧附近';
+ let lo=first,hi=end;
+ if(zoomed){
+   const center=Math.max(time(first)+2,Math.min(time(end-1)-2,time(selected)));
+   while(time(lo)<center-2)lo++;
+   while(time(hi-1)>center+2)hi--;
+ }
+ $('interval').textContent=secLabel(time(lo))+' – '+secLabel(time(hi-1))+'　共 '+(hi-lo).toLocaleString('en-US')+' 帧';
+ let low=Infinity,high=-Infinity,infinity=false;
+ for(const d of pair)for(let i=lo;i<hi;i++){
+  const v=value(d,i);
+  if(Number.isFinite(v)){low=Math.min(low,v);high=Math.max(high,v)}
+  else if(v===Infinity)infinity=true;
+ }
+ if(low===Infinity){low=0;high=1}
+ if(low===high){low=Math.min(low,0);high=high||1}
+ if(infinity)high+=Math.max(1,(high-low)*.06);
+ const left=63,top=16,right=w-14,bottom=h-30,width=right-left;
+ const x=i=>lo+1===hi?(left+right)/2:left+(i-lo)*width/(hi-1-lo);
+ const y=v=>v===Infinity?top:bottom-(v-low)*(bottom-top)/(high-low);
+ ctx.font='12px Consolas,monospace';ctx.strokeStyle='#37413c';ctx.fillStyle='#aebbb4';ctx.lineWidth=1;
+ ctx.textAlign='right';
+ for(let i=0;i<5;i++){
+  const v=low+(high-low)*i/4,py=y(v);
+  ctx.beginPath();ctx.moveTo(left,py);ctx.lineTo(right,py);ctx.stroke();
+  ctx.fillText(i===4&&infinity?'∞':v.toFixed(high-low<.1?4:high-low<2?3:high-low<50?2:0),left-9,py+4);
+ }
+ const labels=hi-lo===1?0:Math.min(hi-lo-1,w>690?6:2);
+ for(let j=0;j<=labels;j++){
+  const i=lo+Math.round((hi-1-lo)*j/(labels||1));
+  ctx.textAlign=!labels?'center':!j?'left':j===labels?'right':'center';
+  ctx.fillText(secLabel(time(i),zoomed||span<=6),x(i),h-5);
+ }
+ // Each visible column retains its extrema, so a single bad frame
+ // survives downsampling when the whole movie fits on a phone.
+ pair.forEach((d,k)=>{
+  ctx.strokeStyle=colors[k];ctx.lineWidth=1.45;ctx.globalAlpha=.87;
+  ctx.beginPath();let pen=false;
+  for(let i=lo;i<hi;){
+   const px=x(i);let min=Infinity,max=-Infinity,n=0;
+   do{
+    const v=value(d,i++);
+    if(!Number.isNaN(v)){min=Math.min(min,v);max=Math.max(max,v);n++}
+   }while(i<hi&&x(i)<px+1);
+   if(!n){pen=false;continue}
+   if(pen)ctx.lineTo(px,y(min));else ctx.moveTo(px,y(min));
+   ctx.lineTo(px,y(max));pen=true;
+  }
+  ctx.stroke();
+ });
+ ctx.globalAlpha=1;
+ plot={lo,hi,x,y,left,width,top,bottom,ctx,base:ctx.getImageData(0,0,canvas.width,canvas.height)};
+ readout();
+}
+function readout(){
+ const {ctx,base,x,y,top,bottom}=plot;
+ ctx.putImageData(base,0,0);
+ const px=x(selected);
+ ctx.strokeStyle='#fff9';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,bottom);ctx.stroke();
+ $('slider').value=$('seek').value=selected;
+ $('time').textContent=secLabel(at(pair[0],'source_s',selected));
+ $('frame').textContent='帧号 '+selected.toLocaleString('en-US');
+ const scene=$('scene'),clip=pair[0].clip;
+ scene.hidden=!clip;
+ if(clip){
+  const samples=bundled.scenes[clip];
+  const nearest=samples.reduce((a,b)=>Math.abs(b-selected)<Math.abs(a-selected)?b:a);
+  const frame=Math.max(nearest-3,Math.min(nearest+3,selected));
+  scene.href='index.html?film='+clip+'&frame='+frame+'#frame';
+  scene.textContent=frame===selected?'查看这帧画面 ↗':'看附近样片 · 帧 '+frame+' ↗';
+ }
+ $('prev').disabled=selected===first;$('next').disabled=selected===end-1;
+ pair.forEach((d,k)=>{
+  const v=value(d,selected);
+  $('name'+k).textContent=(k?'B · ':'A · ')+d.name;
+  $('value'+k).textContent=Number.isNaN(v)?'—':v===Infinity?'∞':v.toFixed(specs[metric][2])+specs[metric][3];
+  $('info'+k).textContent='播放 '+secLabel(at(d,'playback_s',selected))+' · '+at(d,'refreshes',selected)+' 次刷新';
+  if(!Number.isNaN(v)){
+   ctx.fillStyle=colors[k];ctx.strokeStyle='#111414';ctx.lineWidth=1.7;
+   ctx.beginPath();ctx.arc(px,y(v),5,0,2*Math.PI);ctx.fill();ctx.stroke();
+  }
+ });
+}
+function go(i){
+ if(!Number.isFinite(i)||!plot)return;
+ selected=Math.min(end-1,Math.max(first,Math.round(i)));
+ if(selected<plot.lo||selected>=plot.hi)draw();else readout();
+}
+function pointer(e){
+ if(!plot)return;
+ const p=(e.clientX-$('chart').getBoundingClientRect().left-plot.left)/plot.width;
+ go(plot.lo+Math.max(0,Math.min(1,p))*(plot.hi-1-plot.lo));
+}
+$('chart').onpointerdown=e=>{
+ if(e.button!==0)return;
+ $('chart').setPointerCapture(e.pointerId);pointer(e);
+};
+// Crossing the plot to open a sample must not change a selected outlier.
+$('chart').onpointermove=e=>{if($('chart').hasPointerCapture(e.pointerId))pointer(e)};
+$('slider').oninput=e=>go(Number(e.target.value));
+$('seek').onchange=e=>go(Number(e.target.value));
+$('prev').onclick=()=>go(selected-1);$('next').onclick=()=>go(selected+1);
+$('low0').onclick=()=>go(extreme(0));$('low1').onclick=()=>go(extreme(1));$('gap').onclick=()=>go(extreme(2));
+$('zoom').onclick=()=>{zoomed=!zoomed;draw()};
+$('metric').onchange=e=>{metric=e.target.value;update(false)};
+for(const id of ['left','right'])$(id).onchange=()=>pick(Number($('left').value),Number($('right').value),metric,true);
+new ResizeObserver(draw).observe($('chart'));
+window.onresize=draw;
+window.onkeydown=e=>{
+ if(!plot||['INPUT','SELECT'].includes(e.target.tagName)||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+ e.preventDefault();go(selected+(e.key==='ArrowLeft'?-1:1));
+};
+async function openFiles(list){
+ try{
+  const files=Array.from(list);
+  if(!files.length)return;
+  const result=[];
+  for(const f of files){
+   if(!/\.csv$/i.test(f.name))throw Error('请选择 measure_video.py 导出的 .csv 文件。');
+   result.push(parse(f.name,await f.text()));
+  }
+  const ids=result.map(add);pick(ids[0],ids[1]??-1);
+ }catch(error){message(error.message)}
+}
+$('files').onchange=async e=>{await openFiles(e.target.files);e.target.value=''};
+window.ondragover=e=>{e.preventDefault();document.body.classList.add('drag')};
+window.ondragleave=()=>document.body.classList.remove('drag');
+window.ondrop=e=>{e.preventDefault();document.body.classList.remove('drag');openFiles(e.dataTransfer.files)};
+$('right').add(new Option('不对比',-1));
+if(bundled){
+ for(const [name,csv,clip] of bundled.files)add({...parse(name,csv),clip});
+ for(const [title,a,b,key] of bundled.presets){
+  const el=document.createElement('button');el.textContent=title;el.dataset.pair=[a,b].join(',');
+  el.onclick=()=>pick(a,b,key);$('presets').append(el);
+ }
+ $('back').hidden=$('presets').hidden=false;
+ const query=new URLSearchParams(location.search),preset=Number(query.get('preset'));
+ ($('presets').children[preset]||$('presets').firstElementChild).click();
+ const frame=Number(query.get('frame'));
+ if(query.has('frame')&&Number.isInteger(frame)&&first<=frame&&frame<end){
+  selected=frame;
+  draw();
+ }
+}
+</script>
+</html>
